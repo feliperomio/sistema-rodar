@@ -1,0 +1,383 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  OPERATOR
+  VIEWER
+}
+
+enum PlanCode {
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  INCOMPLETE_EXPIRED
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+  PAUSED
+  NONE
+}
+
+enum PaymentProvider {
+  STRIPE
+  ABACATEPAY
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  REFUNDED
+}
+
+enum VehicleStatus {
+  ATIVO
+  EM_MANUTENCAO
+  INATIVO
+}
+
+enum UsageOrigin {
+  MANUAL
+  TELEGRAM
+}
+
+enum MaintenanceType {
+  PREVENTIVA
+  CORRETIVA
+  TROCA_DE_OLEO
+  PNEUS
+  FREIOS
+  MOTOR
+  ELETRICA
+  OUTROS
+}
+
+enum PrivacyRequestType {
+  EXPORT
+  DELETE
+  ANONYMIZE
+  RECTIFY
+}
+
+enum PrivacyRequestStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+model Company {
+  id                   String               @id @default(cuid())
+  name                 String
+  legalName            String?
+  document             String?
+  stripeCustomerId     String?              @unique
+  abacatepayCustomerId String?              @unique
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  memberships          Membership[]
+  subscription         Subscription?
+  vehicles             Vehicle[]
+  drivers              Driver[]
+  usages               VehicleUsage[]
+  maintenances         Maintenance[]
+  telegramChats        TelegramChat[]
+  auditLogs            AuditLog[]
+  privacyRequests      DataPrivacyRequest[]
+  payments             Payment[]
+}
+
+model User {
+  id              String               @id @default(cuid())
+  name            String
+  email           String               @unique
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  termsAcceptedAt DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  memberships     Membership[]
+  auditLogs       AuditLog[]
+  passwordResets  PasswordResetToken[]
+  emailVerifications EmailVerificationToken[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  companyId String
+  role      Role     @default(VIEWER)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId, role])
+}
+
+model Plan {
+  id                  String         @id @default(cuid())
+  code                PlanCode       @unique
+  name                String
+  vehicleLimit        Int
+  hasTelegram         Boolean        @default(true)
+  hasAgent            Boolean        @default(false)
+  hasReports          Boolean        @default(false)
+  stripePriceId       String?        @unique
+  abacatepayProductId String?        @unique
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  subscriptions       Subscription[]
+}
+
+model Subscription {
+  id                       String             @id @default(cuid())
+  companyId                String             @unique
+  planId                   String?
+  status                   SubscriptionStatus @default(NONE)
+  provider                 PaymentProvider?
+  providerCustomerId       String?
+  providerSubscriptionId   String?            @unique
+  providerCheckoutId       String?
+  providerProductId        String?
+  providerStatus           String?
+  stripeSubscriptionId     String?            @unique
+  stripePriceId            String?
+  abacatepaySubscriptionId String?            @unique
+  abacatepayCheckoutId     String?
+  abacatepayProductId      String?
+  lastPaymentAt            DateTime?
+  lastWebhookAt            DateTime?
+  currentPeriodEnd         DateTime?
+  cancelAtPeriodEnd        Boolean            @default(false)
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  company                  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan                     Plan?              @relation(fields: [planId], references: [id])
+  payments                 Payment[]
+
+  @@index([status])
+  @@index([provider, providerStatus])
+}
+
+model Payment {
+  id                    String          @id @default(cuid())
+  companyId             String
+  subscriptionId        String?
+  provider              PaymentProvider
+  providerPaymentId     String?
+  providerEventId       String?
+  status                PaymentStatus
+  amountCents           Int?
+  currency              String?
+  description           String?
+  receiptUrl            String?
+  paidAt                DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  company               Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscription          Subscription?   @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerPaymentId])
+  @@index([companyId, createdAt])
+  @@index([companyId, status])
+  @@index([provider, providerEventId])
+}
+
+model Vehicle {
+  id           String         @id @default(cuid())
+  companyId    String
+  plate        String
+  model        String
+  brand        String
+  year         Int
+  color        String?
+  status       VehicleStatus  @default(ATIVO)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  usages       VehicleUsage[]
+  maintenances Maintenance[]
+
+  @@unique([companyId, plate])
+  @@index([companyId, status])
+}
+
+model Driver {
+  id             String         @id @default(cuid())
+  companyId      String
+  fullName       String
+  phone          String?
+  roleTitle      String?
+  cnh            String
+  cnhExpiresAt   DateTime?
+  telegramChatId String?
+  anonymizedAt   DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  deletedAt      DateTime?
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  usages         VehicleUsage[]
+
+  @@unique([companyId, cnh])
+  @@index([companyId, fullName])
+}
+
+model VehicleUsage {
+  id                String      @id @default(cuid())
+  companyId         String
+  vehicleId         String
+  driverId          String
+  date              DateTime
+  departureTime     DateTime?
+  returnTime        DateTime?
+  initialKm         Int
+  finalKm           Int
+  destination       String
+  notes             String?
+  distanceKm        Int
+  totalMinutes      Int?
+  origin            UsageOrigin @default(MANUAL)
+  telegramMessageId String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  company           Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vehicle           Vehicle     @relation(fields: [vehicleId], references: [id])
+  driver            Driver      @relation(fields: [driverId], references: [id])
+
+  @@index([companyId, date])
+  @@index([companyId, vehicleId])
+  @@index([companyId, driverId])
+}
+
+model Maintenance {
+  id           String          @id @default(cuid())
+  companyId    String
+  vehicleId    String
+  date         DateTime
+  type         MaintenanceType
+  workshop     String?
+  description  String
+  amount       Decimal         @db.Decimal(12, 2)
+  vehicleKm    Int
+  nextReviewAt DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vehicle      Vehicle         @relation(fields: [vehicleId], references: [id])
+
+  @@index([companyId, date])
+  @@index([companyId, vehicleId])
+}
+
+model TelegramChat {
+  id        String   @id @default(cuid())
+  companyId String
+  chatId    String   @unique
+  label     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, active])
+}
+
+model StripeEvent {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  type      String
+  payload   Json
+  createdAt DateTime @default(now())
+}
+
+model PaymentEvent {
+  id          String          @id @default(cuid())
+  provider    PaymentProvider
+  eventId     String
+  type        String
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@unique([provider, eventId])
+  @@index([provider, type])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String?
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  metadata  Json?
+  ip        String?
+  createdAt DateTime @default(now())
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model DataPrivacyRequest {
+  id          String               @id @default(cuid())
+  companyId   String
+  requesterId String?
+  subjectType String
+  subjectId   String?
+  type        PrivacyRequestType
+  status      PrivacyRequestStatus @default(PENDING)
+  details     String?
+  completedAt DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+  @@index([companyId, type])
+}

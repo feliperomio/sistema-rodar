@@ -1,0 +1,9 @@
+node_modules
+.next
+.env
+.env.development
+.env.production
+.env.local
+dist
+coverage
+*.log
